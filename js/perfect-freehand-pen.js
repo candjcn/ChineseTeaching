@@ -8,12 +8,13 @@ class PerfectFreehandPen {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.options = {
-      size: 28,
-      thinning: 0.6,
-      smoothing: 0.6,
-      streamline: 0.45,
-      taperStart: 12,
-      taperEnd: 20,
+      size: 18,
+      sampleSize: 3,
+      thinning: 0.35,
+      smoothing: 0.5,
+      streamline: 0.25,
+      taperStart: 9,
+      taperEnd: 12,
       ...options
     };
     this.committed = document.createElement('canvas');
@@ -44,14 +45,14 @@ class PerfectFreehandPen {
     this._render();
   }
 
-  start(x, y) {
-    this.raw = [[x, y]];
+  start(x, y, pressure = 0.5) {
+    this.raw = [[x, y, pressure]];
     this._render();
   }
 
-  move(x, y) {
+  move(x, y, pressure = 0.5) {
     if (!this.raw) return;
-    this.raw.push([x, y]);
+    this.raw.push([x, y, pressure]);
     this._render();
   }
 
@@ -70,15 +71,15 @@ class PerfectFreehandPen {
       return;
     }
 
-    const options = {
-      size: this.options.size,
+    const pointOptions = {
+      size: this.options.sampleSize,
       thinning: this.options.thinning,
       smoothing: this.options.smoothing,
       streamline: this.options.streamline,
-      simulatePressure: true,
+      simulatePressure: false,
       last: true
     };
-    const strokePoints = getStrokePoints(points, options);
+    const strokePoints = getStrokePoints(points, pointOptions);
     if (strokePoints.length < 2) {
       ctx.fillStyle = '#1a1a1a';
       ctx.beginPath();
@@ -88,18 +89,16 @@ class PerfectFreehandPen {
     }
 
     const pathLength = strokePoints[strokePoints.length - 1].runningLength;
-    const hasRoomForBothTapers = strokePoints.length >= 3 &&
-      pathLength > (this.options.taperStart + this.options.taperEnd) * 1.25;
-    const outlineOptions = hasRoomForBothTapers
-      ? {
-          ...options,
-          start: { cap: true, taper: this.options.taperStart },
-          end: { cap: true, taper: this.options.taperEnd }
-        }
-      : {
-          ...options,
-          end: { cap: true, taper: Math.min(this.options.taperEnd, pathLength * 0.4) }
-        };
+    const taperScale = Math.min(
+      1,
+      pathLength * 0.7 / (this.options.taperStart + this.options.taperEnd)
+    );
+    const outlineOptions = {
+      ...pointOptions,
+      size: this.options.size,
+      start: { cap: true, taper: this.options.taperStart * taperScale },
+      end: { cap: true, taper: this.options.taperEnd * taperScale }
+    };
     const outline = getStrokeOutlinePoints(strokePoints, outlineOptions);
     if (outline.length === 0) return;
 

@@ -337,12 +337,13 @@ function initQuizWriter(charData) {
   inkCanvas.height = 250 * dpr;
   if (!quizPen) {
     quizPen = new PerfectFreehandPen(inkCanvas, {
-      size: 28 * dpr,
-      thinning: 0.6,
-      smoothing: 0.6,
-      streamline: 0.45,
-      taperStart: 12 * dpr,
-      taperEnd: 20 * dpr
+      size: 18 * dpr,
+      sampleSize: 3 * dpr,
+      thinning: 0.35,
+      smoothing: 0.5,
+      streamline: 0.25,
+      taperStart: 9 * dpr,
+      taperEnd: 12 * dpr
     });
   }
   quizPen.clear();
@@ -364,14 +365,16 @@ function initQuizWriter(charData) {
       drawing = true;
       activePointerId = e.pointerId;
       const p = toCanvas(e);
-      quizPen.start(p.x, p.y);
+      const pressure = e.pointerType === 'pen' ? e.pressure : 0.5;
+      quizPen.start(p.x, p.y, pressure);
     });
     container.addEventListener('pointermove', (e) => {
       if (!drawing || e.pointerId !== activePointerId) return;
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ce of evs) {
         const p = toCanvas(ce);
-        quizPen.move(p.x, p.y);
+        const pressure = ce.pointerType === 'pen' ? ce.pressure : 0.5;
+        quizPen.move(p.x, p.y, pressure);
       }
     });
     const lift = (e) => {
