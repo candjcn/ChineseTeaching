@@ -13,6 +13,7 @@ let quizInkBound = false;
 let reviewChars = [];
 let reviewIndex = 0;
 let reviewResults = [];
+let reviewConfig = null;
 let writerReviewQuiz = null;
 
 // ===== 初始化 =====
@@ -154,6 +155,7 @@ function showLockedHint() {
 // ===== 复习关卡 =====
 function startReview(level) {
   reviewChars = Review.getCharsToReview(characterData, level);
+  reviewConfig = Review.getExamConfig(level);
   reviewIndex = 0;
   reviewResults = [];
   showPage('review-page');
@@ -168,12 +170,15 @@ function renderReviewChar() {
 
   const charData = reviewChars[reviewIndex];
   const container = document.getElementById('review-content');
+  const prompt = reviewConfig.showPinyin
+    ? 'เขียนตัวอักษรให้ตรงกับคำใบ้'
+    : 'เขียนตัวอักษรจากความหมายภาษาไทย';
 
   container.innerHTML = `
     <div class="review-card">
       <div class="text-sm text-gray-500 mb-2">ทบทวน ${reviewIndex + 1}/${reviewChars.length}</div>
-      <div class="text-lg mb-4 font-semibold">เขียนตัวอักษรนี้ให้ถูกต้อง</div>
-      <div class="pinyin mb-2">${charData.pinyin}</div>
+      <div class="text-lg mb-4 font-semibold">${prompt}</div>
+      ${reviewConfig.showPinyin ? `<div class="pinyin mb-2">${charData.pinyin}</div>` : ''}
       <div class="thai-meaning mb-6">${charData.thai}</div>
       <div class="flex justify-center mb-4">
         <div class="grid-container" style="width:250px;height:250px;">
@@ -208,6 +213,8 @@ function renderReviewChar() {
   });
 
   writerReviewQuiz.quiz({
+    leniency: reviewConfig.leniency,
+    showHintAfterMisses: reviewConfig.showHintAfterMisses,
     onComplete: function(summary) {
       const correct = summary.totalMistakes === 0;
       reviewResults.push({ charData, correct, mistakes: summary.totalMistakes });
@@ -329,10 +336,13 @@ function initQuizWriter(charData) {
   inkCanvas.width = 250 * dpr;
   inkCanvas.height = 250 * dpr;
   if (!quizPen) {
-    quizPen = new BrushPen(inkCanvas, {
-      baseWidth: 24 * dpr, minWidth: 2 * dpr, maxWidth: 38 * dpr,
-      taperStart: 12 * dpr, taperEnd: 20 * dpr,
-      speedInfluence: 0.7, smoothing: 0.55
+    quizPen = new PerfectFreehandPen(inkCanvas, {
+      size: 28 * dpr,
+      thinning: 0.6,
+      smoothing: 0.6,
+      streamline: 0.45,
+      taperStart: 12 * dpr,
+      taperEnd: 20 * dpr
     });
   }
   quizPen.clear();
@@ -342,29 +352,39 @@ function initQuizWriter(charData) {
     const container = inkCanvas.parentElement;
     const toCanvas = (e) => {
       const r = inkCanvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) * dpr, y: (e.clientY - r.top) * dpr };
+      return {
+        x: (e.clientX - r.left) * inkCanvas.width / r.width,
+        y: (e.clientY - r.top) * inkCanvas.height / r.height
+      };
     };
     let drawing = false;
+    let activePointerId = null;
     container.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
       drawing = true;
+      activePointerId = e.pointerId;
       const p = toCanvas(e);
-      quizPen.start(p.x, p.y, e.pressure, Math.max(e.width || 0, e.height || 0) * dpr, e.timeStamp);
+      quizPen.start(p.x, p.y);
     });
     container.addEventListener('pointermove', (e) => {
-      if (!drawing) return;
+      if (!drawing || e.pointerId !== activePointerId) return;
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ce of evs) {
         const p = toCanvas(ce);
-        quizPen.move(p.x, p.y, ce.pressure, Math.max(ce.width || 0, ce.height || 0) * dpr, ce.timeStamp);
+        quizPen.move(p.x, p.y);
       }
     });
-    const lift = () => { drawing = false; };
+    const lift = (e) => {
+      if (e.pointerId !== activePointerId) return;
+      drawing = false;
+      activePointerId = null;
+    };
     container.addEventListener('pointerup', lift);
     container.addEventListener('pointercancel', lift);
     quizInkBound = true;
   }
 
-  // HanziWriter 只做笔顺校验，墨迹交给 BrushPen
+  // HanziWriter 只做笔顺校验，墨迹交给 perfect-freehand
   writerQuiz = HanziWriter.create('quiz-target', charData.char, {
     width: 250, height: 250, padding: 5,
     showOutline: true, outlineColor: '#ece5d6',

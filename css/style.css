@@ -334,6 +334,10 @@ body {
   border-radius: 4px;
 }
 
+.quiz-grid {
+  touch-action: none;
+}
+
 .grid-lines {
   position: absolute;
   top: 0;
