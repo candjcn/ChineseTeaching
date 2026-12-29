@@ -27,10 +27,11 @@
     maxWidth: 40,         // 最粗(重顿)
     speedInfluence: 0.7,  // 速度对粗细的影响 0~1（毛笔感主要来自这里）
     pressureInfluence: 0.5, // 真实压感的影响 0~1（手指无压感时自动忽略）
-    smoothing: 0.55,      // 路径平滑 0~1
+    smoothing: 0.65,      // 路径平滑 0~1；对应位置 EMA alpha = 0.35
+    sampleSpacing: 3,     // 重采样间距(px)
     widthSmoothing: 0.5,  // 宽度平滑 0~1
-    taperStart: 14,       // 起笔收尖长度(px)
-    taperEnd: 22,         // 收笔出锋长度(px)
+    taperStart: 0.1,      // 起笔收锋占整笔长度的比例
+    taperEnd: 0.12,       // 收笔出锋占整笔长度的比例
     vMax: 2.2,            // 速度归一化上限(px/ms)，越小越容易"甩细"
     inkBleed: 0.0         // 0~1 轻微墨晕(阴影模糊)，0 关闭
   };
@@ -46,6 +47,8 @@
       this.strokes = [];        // 已完成笔画的原始点（用于撤销重绘）
       this.raw = null;          // 当前笔画原始点
       this._sx = 0; this._sy = 0; // 平滑后位置
+      this._lastInput = null;
+      this._sampleCarry = 0;
       this._syncSize();
     }
 
@@ -61,6 +64,8 @@
     clear() {
       this.strokes = [];
       this.raw = null;
+      this._lastInput = null;
+      this._sampleCarry = 0;
       this.cctx.clearRect(0, 0, this.committed.width, this.committed.height);
       this._blit();
     }
@@ -78,6 +83,8 @@
     // 丢弃当前还没提交的笔画（用于 HanziWriter 判错时）
     cancelStroke() {
       this.raw = null;
+      this._lastInput = null;
+      this._sampleCarry = 0;
       this._blit();
     }
 
@@ -93,20 +100,37 @@
 
     start(x, y, pressure, size, time) {
       this._sx = x; this._sy = y;
-      this.raw = [{ x, y, p: pressure || 0, s: size || 0, t: time || performance.now() }];
+      const point = { x, y, p: pressure || 0, s: size || 0, t: time || performance.now() };
+      this.raw = [point];
+      this._lastInput = point;
+      this._sampleCarry = 0;
       this._blit();
     }
 
     move(x, y, pressure, size, time) {
       if (!this.raw) return;
-      // 位置 EMA 平滑
-      const a = 1 - this.opt.smoothing;
-      this._sx = lerp(this._sx, x, a);
-      this._sy = lerp(this._sy, y, a);
-      const last = this.raw[this.raw.length - 1];
-      // 太近的点跳过，避免抖动堆积
-      if (dist(this._sx, this._sy, last.x, last.y) < 0.6) return;
-      this.raw.push({ x: this._sx, y: this._sy, p: pressure || 0, s: size || 0, t: time || performance.now() });
+      const point = { x, y, p: pressure || 0, s: size || 0, t: time || performance.now() };
+      const previous = this._lastInput;
+      this._lastInput = point;
+      const dx = point.x - previous.x;
+      const dy = point.y - previous.y;
+      const segmentLength = Math.hypot(dx, dy);
+      if (segmentLength === 0) return;
+
+      const spacing = Math.max(1, this.opt.sampleSpacing);
+      let nextDistance = spacing - this._sampleCarry;
+      while (nextDistance <= segmentLength) {
+        const t = nextDistance / segmentLength;
+        this._appendSmoothedPoint({
+          x: previous.x + dx * t,
+          y: previous.y + dy * t,
+          p: lerp(previous.p, point.p, t),
+          s: lerp(previous.s, point.s, t),
+          t: lerp(previous.t, point.t, t)
+        });
+        nextDistance += spacing;
+      }
+      this._sampleCarry = (this._sampleCarry + segmentLength) % spacing;
       // 实时：committed + 当前笔画
       this._blit();
       this._renderStroke(this.ctx, this.raw);
@@ -114,6 +138,14 @@
 
     end() {
       if (!this.raw) return;
+      if (this._lastInput && dist(
+        this.raw[this.raw.length - 1].x,
+        this.raw[this.raw.length - 1].y,
+        this._lastInput.x,
+        this._lastInput.y
+      ) > 0.1) {
+        this._appendSmoothedPoint(this._lastInput);
+      }
       if (this.raw.length >= 2) {
         this.strokes.push(this.raw);
         this._renderStroke(this.cctx, this.raw);
@@ -124,7 +156,16 @@
         this.strokes.push(this.raw);
       }
       this.raw = null;
+      this._lastInput = null;
+      this._sampleCarry = 0;
       this._blit();
+    }
+
+    _appendSmoothedPoint(point) {
+      const alpha = clamp(1 - this.opt.smoothing, 0.25, 0.45);
+      this._sx = lerp(this._sx, point.x, alpha);
+      this._sy = lerp(this._sy, point.y, alpha);
+      this.raw.push({ ...point, x: this._sx, y: this._sy });
     }
 
     // ---- 把一串原始点算成 {x,y,w} 并渲染成变宽墨带 ----
@@ -140,45 +181,33 @@
 
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
-        // 瞬时速度
         let v = 0;
         if (i > 0) {
-          const dt = Math.max(8, p.t - pts[i - 1].t); // ms，下限避免爆炸
+          const dt = clamp(p.t - pts[i - 1].t, 1, 32);
           v = dist(p.x, p.y, pts[i - 1].x, pts[i - 1].y) / dt;
         }
         const vNorm = clamp(v / o.vMax, 0, 1);
-        // 速度因子：快 → 细
-        let speedFactor = o.mode === 'pen'
+        const speedFactor = o.mode === 'pen'
           ? 1 - vNorm * 0.15
           : 1 - vNorm * o.speedInfluence;
-        // 压力因子：有真实压感才用；手指用接触面积 size 兜底
-        let pFactor = 1;
-        if (o.mode === 'brush') {
-          if (usablePressure) {
-            pFactor = lerp(1, clamp(p.p, 0, 1) * 1.6, o.pressureInfluence);
-          } else if (p.s > 0) {
-            const sNorm = clamp(p.s / 40, 0, 1); // 接触直径粗略归一
-            pFactor = lerp(1, 0.7 + sNorm * 0.9, o.pressureInfluence * 0.6);
-          }
-        }
-        let w = o.baseWidth * speedFactor * pFactor;
+        const pressureFactor = usablePressure
+          ? lerp(1, clamp(p.p, 0, 1) * 1.6, o.pressureInfluence)
+          : p.s > 0
+            ? lerp(1, 0.7 + clamp(p.s / 40, 0, 1) * 0.9, o.pressureInfluence * 0.6)
+            : 1;
+        let w = o.baseWidth * (usablePressure ? pressureFactor : speedFactor * pressureFactor);
         w = clamp(w, o.minWidth, o.maxWidth);
-        // 宽度 EMA 平滑
         if (prevW !== null) w = lerp(prevW, w, 1 - o.widthSmoothing);
         prevW = w;
 
-        // 起笔出锋：弧长 < taperStart 时收尖
-        if (o.mode === 'brush' && arc[i] < o.taperStart) {
-          const k = arc[i] / o.taperStart; // 0→1
-          w *= 0.15 + 0.85 * easeOut(k);
+        if (o.mode === 'brush') {
+          const startLength = total * clamp(o.taperStart, 0, 0.45);
+          const endLength = total * clamp(o.taperEnd, 0, 0.45);
+          const startFactor = startLength > 0 ? easeOut(clamp(arc[i] / startLength, 0, 1)) : 1;
+          const endFactor = endLength > 0 ? easeOut(clamp((total - arc[i]) / endLength, 0, 1)) : 1;
+          w *= startFactor * endFactor;
         }
-        // 收笔出锋：距末端 < taperEnd 时收尖
-        const fromEnd = total - arc[i];
-        if (o.mode === 'brush' && fromEnd < o.taperEnd) {
-          const k = fromEnd / o.taperEnd; // 1→0
-          w *= 0.08 + 0.92 * easeOut(k);
-        }
-        out.push({ x: p.x, y: p.y, w: Math.max(w, 0.4) });
+        out.push({ x: p.x, y: p.y, w: Math.max(w, 0) });
       }
       return out;
     }
@@ -194,26 +223,29 @@
       }
       if (pts.length === 1) { this._dot(ctx, pts[0].x, pts[0].y, pts[0].w / 2); ctx.restore(); return; }
 
-      // 逐段填充梯形墨带 + 端点圆补，形成连续可变宽度的笔画
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i];
-        let dx = b.x - a.x, dy = b.y - a.y;
-        const len = Math.hypot(dx, dy) || 1;
-        dx /= len; dy /= len;
-        const nx = -dy, ny = dx; // 法线
-        const aw = a.w / 2, bw = b.w / 2;
-        ctx.beginPath();
-        ctx.moveTo(a.x + nx * aw, a.y + ny * aw);
-        ctx.lineTo(b.x + nx * bw, b.y + ny * bw);
-        ctx.lineTo(b.x - nx * bw, b.y - ny * bw);
-        ctx.lineTo(a.x - nx * aw, a.y - ny * aw);
-        ctx.closePath();
-        ctx.fill();
-        // 圆补关节，转弯处不出现棱角
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, bw, 0, Math.PI * 2);
-        ctx.fill();
+      const left = [];
+      const right = [];
+      for (let i = 0; i < pts.length; i++) {
+        const previous = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pts.length - 1, i + 1)];
+        let dx = next.x - previous.x;
+        let dy = next.y - previous.y;
+        const length = Math.hypot(dx, dy) || 1;
+        dx /= length;
+        dy /= length;
+        const halfWidth = pts[i].w / 2;
+        const nx = -dy * halfWidth;
+        const ny = dx * halfWidth;
+        left.push({ x: pts[i].x + nx, y: pts[i].y + ny });
+        right.push({ x: pts[i].x - nx, y: pts[i].y - ny });
       }
+
+      ctx.beginPath();
+      ctx.moveTo(left[0].x, left[0].y);
+      for (let i = 1; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
+      for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 

@@ -85,20 +85,20 @@
 
   <div class="panel">
     <div class="row">
-      <label>笔锋强度（速度→粗细）<b id="vSpeed">0.70</b></label>
-      <input id="speed" type="range" min="0" max="1" step="0.05" value="0.70">
+      <label>笔锋强度（速度→粗细）<b id="vSpeed">0.35</b></label>
+      <input id="speed" type="range" min="0" max="1" step="0.05" value="0.35">
     </div>
     <div class="row">
-      <label>墨色粗细（基础宽度）<b id="vBase">26</b></label>
-      <input id="base" type="range" min="10" max="40" step="1" value="26">
+      <label>墨色粗细（基础宽度）<b id="vBase">18</b></label>
+      <input id="base" type="range" min="10" max="40" step="1" value="18">
     </div>
     <div class="row">
-      <label>出锋长度（起收笔收尖）<b id="vTaper">22</b></label>
-      <input id="taper" type="range" min="0" max="40" step="1" value="22">
+      <label>收锋比例（起笔 / 收笔）<b id="vTaper">12%</b></label>
+      <input id="taper" type="range" min="4" max="20" step="1" value="12">
     </div>
     <div class="row">
-      <label>路径平滑<b id="vSmooth">0.55</b></label>
-      <input id="smooth" type="range" min="0" max="0.85" step="0.05" value="0.55">
+      <label>路径平滑<b id="vSmooth">0.65</b></label>
+      <input id="smooth" type="range" min="0.55" max="0.75" step="0.05" value="0.65">
     </div>
     <div class="actions">
       <button class="btn-undo" id="undo">↶ 撤销一笔</button>
@@ -109,62 +109,8 @@
   <p class="hint" id="presshint">用手指直接在格子里写。若用 Apple Pencil / 压感笔，会额外叠加真实压力。</p>
 </div>
 
+<script src="brush.js"></script>
 <script>
-/* ===== 引擎（与 js/brush.js 同一套）===== */
-(function(global){'use strict';
- const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t,dist=(ax,ay,bx,by)=>Math.hypot(ax-bx,ay-by);
- const D={mode:'brush',color:'#1a1a1a',baseWidth:26,minWidth:2,maxWidth:40,speedInfluence:0.7,
-   pressureInfluence:0.5,smoothing:0.55,widthSmoothing:0.5,taperStart:14,taperEnd:22,vMax:2.2,inkBleed:0};
- function easeOut(t){return 1-(1-t)*(1-t);}
- class BrushPen{
-  constructor(c,o={}){this.canvas=c;this.ctx=c.getContext('2d');this.opt=Object.assign({},D,o);
-    this.committed=document.createElement('canvas');this.cctx=this.committed.getContext('2d');
-    this.strokes=[];this.raw=null;this._sx=0;this._sy=0;this._sync();}
-  setOptions(o){Object.assign(this.opt,o);}
-  _sync(){this.committed.width=this.canvas.width;this.committed.height=this.canvas.height;}
-  clear(){this.strokes=[];this.raw=null;this.cctx.clearRect(0,0,this.committed.width,this.committed.height);this._blit();}
-  undo(){if(!this.strokes.length)return;this.strokes.pop();this.cctx.clearRect(0,0,this.committed.width,this.committed.height);
-    for(const s of this.strokes)this._render(this.cctx,s);this._blit();}
-  isEmpty(){return this.strokes.length===0;}
-  _blit(){this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);this.ctx.drawImage(this.committed,0,0);}
-  start(x,y,p,s,t){this._sx=x;this._sy=y;this.raw=[{x,y,p:p||0,s:s||0,t:t||performance.now()}];this._blit();}
-  move(x,y,p,s,t){if(!this.raw)return;const a=1-this.opt.smoothing;this._sx=lerp(this._sx,x,a);this._sy=lerp(this._sy,y,a);
-    const last=this.raw[this.raw.length-1];if(dist(this._sx,this._sy,last.x,last.y)<0.6)return;
-    this.raw.push({x:this._sx,y:this._sy,p:p||0,s:s||0,t:t||performance.now()});this._blit();this._render(this.ctx,this.raw);}
-  end(){if(!this.raw)return;if(this.raw.length>=2){this.strokes.push(this.raw);this._render(this.cctx,this.raw);}
-    else if(this.raw.length===1){this._dot(this.cctx,this.raw[0].x,this.raw[0].y,this.opt.baseWidth*0.35);this.strokes.push(this.raw);}
-    this.raw=null;this._blit();}
-  _widths(pts){const o=this.opt,usable=pts.some(q=>q.p>0&&q.p!==0.5),out=[];let prevW=null,arc=[0];
-    for(let i=1;i<pts.length;i++)arc.push(arc[i-1]+dist(pts[i].x,pts[i].y,pts[i-1].x,pts[i-1].y));
-    const total=arc[arc.length-1]||1;
-    for(let i=0;i<pts.length;i++){const p=pts[i];let v=0;
-      if(i>0){const dt=Math.max(8,p.t-pts[i-1].t);v=dist(p.x,p.y,pts[i-1].x,pts[i-1].y)/dt;}
-      const vN=clamp(v/o.vMax,0,1);
-      let sf=o.mode==='pen'?1-vN*0.15:1-vN*o.speedInfluence;
-      let pf=1;
-      if(o.mode==='brush'){if(usable)pf=lerp(1,clamp(p.p,0,1)*1.6,o.pressureInfluence);
-        else if(p.s>0){const sN=clamp(p.s/40,0,1);pf=lerp(1,0.7+sN*0.9,o.pressureInfluence*0.6);}}
-      let w=clamp(o.baseWidth*sf*pf,o.minWidth,o.maxWidth);
-      if(prevW!==null)w=lerp(prevW,w,1-o.widthSmoothing);prevW=w;
-      if(o.mode==='brush'&&arc[i]<o.taperStart){const k=arc[i]/o.taperStart;w*=0.15+0.85*easeOut(k);}
-      const fe=total-arc[i];
-      if(o.mode==='brush'&&fe<o.taperEnd){const k=fe/o.taperEnd;w*=0.08+0.92*easeOut(k);}
-      out.push({x:p.x,y:p.y,w:Math.max(w,0.4)});}
-    return out;}
-  _render(ctx,raw){if(!raw||!raw.length)return;const pts=this._widths(raw);ctx.save();ctx.fillStyle=this.opt.color;
-    if(this.opt.inkBleed>0){ctx.shadowColor=this.opt.color;ctx.shadowBlur=this.opt.inkBleed*3;}
-    if(pts.length===1){this._dot(ctx,pts[0].x,pts[0].y,pts[0].w/2);ctx.restore();return;}
-    for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];let dx=b.x-a.x,dy=b.y-a.y;const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;
-      const nx=-dy,ny=dx,aw=a.w/2,bw=b.w/2;
-      ctx.beginPath();ctx.moveTo(a.x+nx*aw,a.y+ny*aw);ctx.lineTo(b.x+nx*bw,b.y+ny*bw);
-      ctx.lineTo(b.x-nx*bw,b.y-ny*bw);ctx.lineTo(a.x-nx*aw,a.y-ny*aw);ctx.closePath();ctx.fill();
-      ctx.beginPath();ctx.arc(b.x,b.y,bw,0,6.2832);ctx.fill();}
-    ctx.restore();}
-  _dot(ctx,x,y,r){ctx.save();ctx.fillStyle=this.opt.color;ctx.beginPath();ctx.arc(x,y,Math.max(r,0.8),0,6.2832);ctx.fill();ctx.restore();}
- }
- global.BrushPen=BrushPen;
-})(window);
-
 /* ===== Demo 装配 ===== */
 const stage=document.getElementById('stage');
 const inkC=document.getElementById('ink');
@@ -189,7 +135,7 @@ function drawPaper(){
   g.font=`${Math.round(h*0.78)}px "Kaiti SC","STKaiti","KaiTi","楷体",serif`;
   g.textAlign='center';g.textBaseline='middle';g.fillText(CH,w/2,h*0.54);
 }
-function sizeInk(){sizeCanvas(inkC);pen._sync();pen.clear();}
+function sizeInk(){sizeCanvas(inkC);pen._syncSize();pen.clear();}
 
 drawPaper();
 const pen=new BrushPen(inkC,{});
@@ -205,7 +151,7 @@ inkC.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
   for(const ce of evs){const {x,y}=pos(ce);pen.move(x,y,ce.pressure,Math.max(ce.width||0,ce.height||0)*dpr,ce.timeStamp);
     if(ce.pressure>0&&ce.pressure!==0.5)markPressure();}});
-function up(e){if(!drawing)return;drawing=false;pen.end();}
+function up(e){if(!drawing)return;if(e.type==='pointerup'){const {x,y}=pos(e);pen.move(x,y,e.pressure,Math.max(e.width||0,e.height||0)*dpr,e.timeStamp);}drawing=false;pen.end();}
 inkC.addEventListener('pointerup',up);
 inkC.addEventListener('pointercancel',up);
 inkC.addEventListener('pointerleave',up);
@@ -228,17 +174,17 @@ const $=id=>document.getElementById(id);
 function sync(){
   pen.setOptions({
     speedInfluence:+$('speed').value, baseWidth:+$('base').value,
-    taperStart:Math.round(+$('taper').value*0.64), taperEnd:+$('taper').value,
+    taperStart:+$('taper').value*0.8/100, taperEnd:+$('taper').value/100,
     smoothing:+$('smooth').value
   });
   $('vSpeed').textContent=(+$('speed').value).toFixed(2);
   $('vBase').textContent=$('base').value;
-  $('vTaper').textContent=$('taper').value;
+  $('vTaper').textContent=`${$('taper').value}%`;
   $('vSmooth').textContent=(+$('smooth').value).toFixed(2);
   const o=pen.opt;
   $('readout').innerHTML=`<b>当前参数</b>（满意后抄进 brush.js 的 DEFAULTS）：<br>`+
     `mode:'${o.mode}', baseWidth:${o.baseWidth}, speedInfluence:${o.speedInfluence}, `+
-    `taperStart:${o.taperStart}, taperEnd:${o.taperEnd}, smoothing:${o.smoothing}, vMax:${o.vMax}`;
+    `taperStart:${o.taperStart.toFixed(2)}, taperEnd:${o.taperEnd.toFixed(2)}, smoothing:${o.smoothing}, sampleSpacing:${o.sampleSpacing}, vMax:${o.vMax}`;
 }
 ['speed','base','taper','smooth'].forEach(id=>$(id).addEventListener('input',sync));
 $('undo').onclick=()=>pen.undo();

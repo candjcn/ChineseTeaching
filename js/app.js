@@ -337,9 +337,9 @@ function initQuizWriter(charData) {
   inkCanvas.height = 250 * dpr;
   if (!quizPen) {
     quizPen = new BrushPen(inkCanvas, {
-      baseWidth: 24 * dpr, minWidth: 2 * dpr, maxWidth: 38 * dpr,
-      taperStart: 12 * dpr, taperEnd: 20 * dpr,
-      speedInfluence: 0.7, smoothing: 0.55
+      baseWidth: 18 * dpr, minWidth: 1 * dpr, maxWidth: 30 * dpr,
+      sampleSpacing: 3 * dpr, taperStart: 0.1, taperEnd: 0.12,
+      speedInfluence: 0.35, smoothing: 0.65
     });
   }
   quizPen.clear();
@@ -373,11 +373,17 @@ function initQuizWriter(charData) {
     });
     const lift = (e) => {
       if (e.pointerId !== activePointerId) return;
+      if (e.type === 'pointerup') {
+        const p = toCanvas(e);
+        quizPen.move(p.x, p.y, e.pressure, Math.max(e.width || 0, e.height || 0) * dpr, e.timeStamp);
+      } else {
+        quizPen.cancelStroke();
+      }
       drawing = false;
       activePointerId = null;
     };
-    container.addEventListener('pointerup', lift);
-    container.addEventListener('pointercancel', lift);
+    container.addEventListener('pointerup', lift, true);
+    container.addEventListener('pointercancel', lift, true);
     quizInkBound = true;
   }
 
