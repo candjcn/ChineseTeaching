@@ -3,12 +3,12 @@
 const Review = {
   getExamConfig(currentLevel) {
     if (currentLevel >= 7) {
-      return { leniency: 0.5, showHintAfterMisses: false, showPinyin: false };
+      return { leniency: 1.4, showHintAfterMisses: false, showPinyin: false };
     }
     if (currentLevel >= 4) {
-      return { leniency: 0.75, showHintAfterMisses: 2, showPinyin: false };
+      return { leniency: 1.6, showHintAfterMisses: 2, showPinyin: false };
     }
-    return { leniency: 1, showHintAfterMisses: 3, showPinyin: true };
+    return { leniency: 1.8, showHintAfterMisses: 3, showPinyin: true };
   },
 
   getQuestionCount(currentLevel, availableCount) {

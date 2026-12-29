@@ -400,9 +400,10 @@ function initQuizWriter(charData) {
   });
 
   document.getElementById('quiz-feedback').innerHTML = '';
-  document.getElementById('quiz-feedback').className = 'mt-3 text-center';
+  document.getElementById('quiz-feedback').className = 'quiz-feedback';
 
   writerQuiz.quiz({
+    leniency: 1.8,
     onCorrectStroke: () => { quizPen.commitStroke(); },
     onMistake:       () => { quizPen.cancelStroke(); },
     onComplete: function(summary) {
@@ -410,9 +411,9 @@ function initQuizWriter(charData) {
       Storage.recordQuizResult(charData.char, correct);
       const feedback = document.getElementById('quiz-feedback');
       if (correct) {
-        feedback.innerHTML = `<div class="success-check">&#10003;</div><div class="text-green-600 font-bold">ยอดเยี่ยม! เขียนถูกทุกขีด!</div>`;
+        feedback.innerHTML = `<span class="quiz-feedback-icon text-green-600" aria-hidden="true">&#10003;</span><span class="text-green-600 font-bold">ยอดเยี่ยม! เขียนถูกทุกขีด!</span>`;
       } else {
-        feedback.innerHTML = `<div class="text-orange-500 font-bold">เขียนเสร็จแล้ว! ผิด ${summary.totalMistakes} ขีด ลองเขียนใหม่อีกครั้ง</div>`;
+        feedback.innerHTML = `<span class="quiz-feedback-icon text-orange-500" aria-hidden="true">&#8635;</span><span class="text-orange-500 font-bold">เขียนเสร็จแล้ว! ผิด ${summary.totalMistakes} ขีด ลองเขียนใหม่อีกครั้ง</span>`;
       }
       renderCharTabs();
     }
@@ -566,9 +567,14 @@ function updateNavButtons() {
   const nextBtn = document.getElementById('btn-next-char');
   const finishBtn = document.getElementById('btn-finish-level');
 
-  prevBtn.style.display = currentCharIndex > 0 ? '' : 'none';
-  nextBtn.style.display = currentCharIndex < currentLevelChars.length - 1 ? '' : 'none';
-  finishBtn.style.display = currentCharIndex === currentLevelChars.length - 1 ? '' : 'none';
+  const isFirstChar = currentCharIndex === 0;
+  const isLastChar = currentCharIndex === currentLevelChars.length - 1;
+  prevBtn.style.visibility = isFirstChar ? 'hidden' : 'visible';
+  nextBtn.style.visibility = isLastChar ? 'hidden' : 'visible';
+  finishBtn.style.visibility = isLastChar ? 'visible' : 'hidden';
+  prevBtn.setAttribute('aria-hidden', String(isFirstChar));
+  nextBtn.setAttribute('aria-hidden', String(isLastChar));
+  finishBtn.setAttribute('aria-hidden', String(!isLastChar));
 }
 
 // ===== 启动 =====

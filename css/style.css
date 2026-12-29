@@ -338,6 +338,50 @@ body {
   touch-action: none;
 }
 
+.quiz-feedback {
+  box-sizing: border-box;
+  height: 52px;
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 8px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.quiz-feedback-icon {
+  flex: 0 0 auto;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.quiz-feedback > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.learning-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.learning-nav > :first-child {
+  justify-self: start;
+}
+
+.learning-nav > :nth-child(2),
+.learning-nav > :nth-child(3) {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
 .grid-lines {
   position: absolute;
   top: 0;

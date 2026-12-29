@@ -34,17 +34,17 @@ test('review question count never exceeds the number of learned characters', () 
 test('review grading gets stricter and hides more hints as lessons progress', () => {
   const review = createReview();
   assert.deepEqual(JSON.parse(JSON.stringify(review.getExamConfig(2))), {
-    leniency: 1,
+    leniency: 1.8,
     showHintAfterMisses: 3,
     showPinyin: true
   });
   assert.deepEqual(JSON.parse(JSON.stringify(review.getExamConfig(4))), {
-    leniency: 0.75,
+    leniency: 1.6,
     showHintAfterMisses: 2,
     showPinyin: false
   });
   assert.deepEqual(JSON.parse(JSON.stringify(review.getExamConfig(7))), {
-    leniency: 0.5,
+    leniency: 1.4,
     showHintAfterMisses: false,
     showPinyin: false
   });

@@ -188,19 +188,19 @@
             &#128465; ล้างแล้วเขียนใหม่
           </button>
         </div>
-        <div id="quiz-feedback" class="mt-3 text-center"></div>
+        <div id="quiz-feedback" class="quiz-feedback" role="status" aria-live="polite"></div>
       </div>
     </div>
 
     <!-- 底部导航 -->
-    <div class="flex justify-between items-center">
+    <div class="learning-nav">
       <button id="btn-prev-char" class="nav-btn nav-btn-back" onclick="prevChar()">
         &#8592; ก่อนหน้า
       </button>
       <button id="btn-next-char" class="nav-btn nav-btn-next" onclick="nextChar()">
         ถัดไป &#8594;
       </button>
-      <button id="btn-finish-level" class="nav-btn quiz-btn-success" onclick="finishLevel()" style="display:none;">
+      <button id="btn-finish-level" class="nav-btn quiz-btn-success" onclick="finishLevel()">
         &#10003; เสร็จสิ้น
       </button>
     </div>
