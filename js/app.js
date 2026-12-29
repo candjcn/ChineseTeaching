@@ -336,14 +336,10 @@ function initQuizWriter(charData) {
   inkCanvas.width = 250 * dpr;
   inkCanvas.height = 250 * dpr;
   if (!quizPen) {
-    quizPen = new PerfectFreehandPen(inkCanvas, {
-      size: 18 * dpr,
-      sampleSize: 3 * dpr,
-      thinning: 0.35,
-      smoothing: 0.5,
-      streamline: 0.25,
-      taperStart: 9 * dpr,
-      taperEnd: 12 * dpr
+    quizPen = new BrushPen(inkCanvas, {
+      baseWidth: 24 * dpr, minWidth: 2 * dpr, maxWidth: 38 * dpr,
+      taperStart: 12 * dpr, taperEnd: 20 * dpr,
+      speedInfluence: 0.7, smoothing: 0.55
     });
   }
   quizPen.clear();
@@ -365,16 +361,14 @@ function initQuizWriter(charData) {
       drawing = true;
       activePointerId = e.pointerId;
       const p = toCanvas(e);
-      const pressure = e.pointerType === 'pen' ? e.pressure : 0.5;
-      quizPen.start(p.x, p.y, pressure);
+      quizPen.start(p.x, p.y, e.pressure, Math.max(e.width || 0, e.height || 0) * dpr, e.timeStamp);
     });
     container.addEventListener('pointermove', (e) => {
       if (!drawing || e.pointerId !== activePointerId) return;
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       for (const ce of evs) {
         const p = toCanvas(ce);
-        const pressure = ce.pointerType === 'pen' ? ce.pressure : 0.5;
-        quizPen.move(p.x, p.y, pressure);
+        quizPen.move(p.x, p.y, ce.pressure, Math.max(ce.width || 0, ce.height || 0) * dpr, ce.timeStamp);
       }
     });
     const lift = (e) => {
@@ -387,7 +381,7 @@ function initQuizWriter(charData) {
     quizInkBound = true;
   }
 
-  // HanziWriter 只做笔顺校验，墨迹交给 perfect-freehand
+  // HanziWriter 只做笔顺校验，墨迹交给 BrushPen
   writerQuiz = HanziWriter.create('quiz-target', charData.char, {
     width: 250, height: 250, padding: 5,
     showOutline: true, outlineColor: '#ece5d6',
